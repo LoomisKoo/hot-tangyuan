@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="zh-CN"
+  data-howto="1. 点击底部菜单直接下碗，10款手作汤圆与8款元宝水饺随心混搭，还可切换器皿、汤底与吉祥语竹签。&#10;2. 轻点碗中任意汤圆或饺子即可高亮选中，更换萌系表情、插上吉签或单独删除；双指/滚轮可缩放，滑动汤面可搅动。&#10;3. 点击「出片海报」，可实时切换 4 套典藏海报背景并保存到本地。">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0A2020" />
+  <title>热乎汤圆饺</title>
+  <link rel="stylesheet" href="./src/xhs-skins.css" />
+  <link rel="stylesheet" href="./src/xhs-app-surface.css" />
+  <link rel="stylesheet" href="./src/demo-ui.css" />
+  <style>
+    :root {
+      --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+      --nav-h: 44px;
+      --xhs-nav: calc(var(--safe-t) + var(--nav-h));
+      --bg-warm: #0A2020;
+      --paper-glass: rgba(250, 244, 234, 0.92);
+      --paper-solid: #FAF3E8;
+      --ink-deep: #3A271E;
+      --ink-mid: #745A46;
+      --ink-soft: #A3876E;
+      --vermilion: #C44A34;
+      --vermilion-soft: rgba(196, 74, 52, 0.12);
+      --border-warm: rgba(136, 106, 78, 0.22);
+      --shadow-soft: 0 10px 30px rgba(48, 28, 14, 0.18);
+      --serif: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+      --sans: "PingFang SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-warm);
+      font-family: var(--sans);
+      color: var(--ink-deep);
+    }
+
+    #stage-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      background: #0A2020 url('./assets/scene_bg.jpg') center bottom / cover no-repeat;
+    }
+
+    #fireworks-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    #stage-wrap::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(ellipse at 50% 48%, rgba(255, 224, 150, 0.02) 38%, rgba(5, 16, 18, 0.34) 100%);
+      z-index: 1;
+    }
+
+    #stage-wrap canvas {
+      position: relative;
+      z-index: 2;
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* 轻量场景控制条：位于 Playbook 统一顶栏 --xhs-nav-pad-top 下方，零重叠 */
+    .top-hud {
+      position: fixed;
+      top: calc(var(--xhs-nav-pad-top, var(--xhs-nav)) + 8px);
+      left: 14px;
+      right: 14px;
+      z-index: 16;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      pointer-events: none;
+    }
+
+    /* chrome 对 .top-hud 还会再垫一层 pad-top；本条已用 top 避让，去掉叠垫以免烟花/雾气/视角远离顶栏 */
+    body.has-xhs-chrome .top-hud {
+      padding-top: 0;
+      padding-right: 0;
+    }
+
+    .micro-tools {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .icon-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(242, 206, 134, 0.42);
+      background: rgba(12, 38, 36, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #FBF3E2;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(4, 16, 16, 0.28);
+      transition: transform 0.15s ease, opacity 0.18s ease, background 0.18s ease;
+    }
+
+    .icon-pill:active {
+      transform: scale(0.95);
+    }
+
+    #btn-fireworks:not(.is-off),
+    #btn-steam:not(.is-off) {
+      border-color: rgba(242, 206, 134, 0.82);
+      background: rgba(42, 28, 16, 0.78);
+      color: #FFF4D4;
+      box-shadow: 0 0 0 1px rgba(242, 200, 108, 0.28), 0 4px 14px rgba(4, 16, 16, 0.28);
+    }
+
+    .icon-pill.is-off {
+      opacity: 1;
+      background: #102422;
+      border-color: rgba(255, 255, 255, 0.22);
+      color: #E8DCC8;
+      box-shadow: none;
+    }
+
+    .icon-pill.is-off .btn-3d-icon,
+    .icon-pill.is-off svg {
+      filter: none;
+    }
+
+    .btn-3d-icon {
+      width: 19px;
+      height: 19px;
+      object-fit: contain;
+      flex-shrink: 0;
+      filter: drop-shadow(0 1.5px 2.5px rgba(10, 8, 4, 0.32));
+    }
+
+    .act-btn .btn-3d-icon {
+      width: 21px;
+      height: 21px;
+    }
+
+    .icon-pill svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .hint-pill {
+      position: fixed;
+      top: calc(var(--xhs-nav-pad-top, var(--xhs-nav)) + 48px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 15;
+      padding: 5px 13px;
+      border-radius: 999px;
+      background: rgba(12, 30, 28, 0.74);
+      border: 1px solid rgba(236, 198, 120, 0.26);
+      color: #FBF3E2;
+      font-size: 11px;
+      letter-spacing: 0.3px;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      pointer-events: none;
+      opacity: 0.92;
+      transition: opacity 0.4s ease;
+      white-space: nowrap;
+    }
+
+    .hint-pill.hidden {
+      opacity: 0;
+    }
+
+    .toast-banner {
+      position: fixed;
+      top: calc(var(--xhs-nav-pad-top, var(--xhs-nav)) + 48px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      z-index: 60;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(18, 44, 40, 0.92);
+      border: 1px solid rgba(242, 204, 122, 0.48);
+      color: #FCF2DC;
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      box-shadow: 0 10px 26px rgba(4, 14, 14, 0.36);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+
+    .toast-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #bubble-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 18;
+      overflow: hidden;
+    }
+
+    .speech-bubble {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      padding: 6px 12px;
+      border-radius: 16px 16px 16px 4px;
+      background: rgba(255, 252, 246, 0.96);
+      border: 1px solid rgba(196, 74, 52, 0.24);
+      color: var(--ink-deep);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(48, 28, 14, 0.18);
+      animation: bubbleFloat 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes bubbleFloat {
+      0% { opacity: 0; transform: translate(-50%, -70%) scale(0.84); }
+      16% { opacity: 1; transform: translate(-50%, -115%) scale(1.03); }
+      75% { opacity: 1; transform: translate(-50%, -132%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -155%) scale(0.96); }
+    }
+
+    .bottom-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 20;
+      padding: 0 12px calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 10px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    /* 单颗选中编辑浮卡（表情 + 吉签 + 删除，无切开爆浆） */
+    .inspector-card {
+      pointer-events: auto;
+      width: min(100%, 420px);
+      background: rgba(252, 247, 238, 0.96);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(232, 184, 88, 0.52);
+      border-radius: 20px;
+      box-shadow: 0 14px 36px rgba(18, 12, 6, 0.28);
+      padding: 10px 12px 11px;
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      animation: popUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .inspector-card.open {
+      display: flex;
+    }
+
+    @keyframes popUp {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .inspector-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .inspector-title {
+      font-family: var(--serif);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink-deep);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .inspector-badge {
+      font-family: var(--sans);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--vermilion-soft);
+      color: var(--vermilion);
+    }
+
+    .inspector-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-act {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-warm);
+      background: #FFFDF8;
+      color: var(--ink-deep);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+
+    .mini-act.danger {
+      border-color: rgba(196, 74, 52, 0.3);
+      color: var(--vermilion);
+      background: rgba(196, 74, 52, 0.08);
+    }
+
+    .mini-act.close {
+      width: 26px;
+      padding: 0;
+      justify-content: center;
+      color: var(--ink-mid);
+      font-size: 14px;
+    }
+
+    .inspector-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .inspector-row::-webkit-scrollbar {
+      display: none;
+    }
+
+    .inspector-label {
+      font-size: 11px;
+      color: var(--ink-mid);
+      flex-shrink: 0;
+      width: 30px;
+    }
+
+    .expr-chip {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 8px 0 6px;
+      border-radius: 999px;
+      border: 1.2px solid var(--border-warm);
+      background: #FFFDF8;
+      color: var(--ink-deep);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .expr-chip.selected {
+      border-color: var(--vermilion);
+      background: var(--vermilion-soft);
+      color: var(--vermilion);
+    }
+
+    .tag-pill-chip {
+      flex-shrink: 0;
+      height: 25px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1.2px solid var(--border-warm);
+      background: #FFFDF8;
+      color: var(--ink-deep);
+      font-family: var(--serif);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tag-pill-chip.selected {
+      border-color: var(--vermilion);
+      background: var(--vermilion);
+      color: #FBF5E8;
+    }
+
+    .action-bar {
+      pointer-events: auto;
+      width: min(100%, 420px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .count-pill {
+      height: 38px;
+      padding: 0 13px;
+      border-radius: 999px;
+      background: rgba(12, 38, 36, 0.82);
+      border: 1px solid rgba(238, 200, 122, 0.36);
+      color: #FCF2DE;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      white-space: nowrap;
+    }
+
+    .act-btn {
+      flex: 1;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.6);
+      background: var(--paper-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      color: var(--ink-deep);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(48, 28, 14, 0.16);
+      transition: transform 0.15s ease, background 0.15s ease;
+      white-space: nowrap;
+      padding: 0 14px;
+    }
+
+    .act-btn:active {
+      transform: scale(0.95);
+    }
+
+    .act-btn.primary {
+      background: linear-gradient(135deg, #D15239, #B33B27);
+      color: #FBF6EC;
+      border-color: rgba(246, 212, 142, 0.45);
+      box-shadow: 0 8px 20px rgba(196, 74, 52, 0.34);
+    }
+
+    .act-btn.compact {
+      flex: 0 0 38px;
+      padding: 0;
+    }
+
+    .drawer {
+      pointer-events: auto;
+      width: min(100%, 420px);
+      background: var(--paper-glass);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      border-radius: 24px;
+      box-shadow: var(--shadow-soft);
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .tab-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
+      background: rgba(136, 106, 78, 0.11);
+      padding: 3px;
+      border-radius: 14px;
+    }
+
+    .tab-btn {
+      height: 30px;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--ink-mid);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .tab-btn.active {
+      background: #FFFDF8;
+      color: var(--ink-deep);
+      box-shadow: 0 2px 8px rgba(48, 28, 14, 0.1);
+    }
+
+    .rail-area {
+      height: 82px;
+      display: flex;
+      align-items: center;
+    }
+
+    .option-rail {
+      width: 100%;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 6px 2px 4px;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    .option-rail::-webkit-scrollbar {
+      display: none;
+    }
+
+    .opt-card {
+      position: relative;
+      flex: 0 0 72px;
+      height: 72px;
+      border-radius: 16px;
+      border: 1.5px solid rgba(145, 114, 84, 0.14);
+      background: rgba(255, 252, 246, 0.86);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+      padding: 3px 4px 4px;
+    }
+
+    .opt-3d-thumb {
+      width: 44px;
+      height: 44px;
+      object-fit: contain;
+      display: block;
+      pointer-events: none;
+      filter: drop-shadow(0 3px 5px rgba(36, 20, 8, 0.24));
+    }
+
+    .opt-card:active {
+      transform: scale(0.93);
+    }
+
+    .opt-card.locked,
+    .expr-chip.locked,
+    .tag-pill-chip.locked {
+      opacity: 0.72;
+    }
+
+    .poster-theme-btn .lock-badge {
+      position: static;
+      width: 12px;
+      height: 12px;
+      color: #6B4E34;
+    }
+
+    .lock-badge {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 16px;
+      height: 16px;
+      color: #8A6A4A;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .lock-badge svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    .expr-chip,
+    .tag-pill-chip,
+    .poster-theme-btn {
+      position: relative;
+    }
+
+    #gateDesc,
+    #clearConfirmDesc {
+      margin: 10px 0 14px;
+      white-space: pre-line;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--ink-mid);
+      text-align: center;
+    }
+
+    #gateDialog,
+    #clearConfirmDialog {
+      z-index: 2147483006;
+    }
+
+    #xhsEngageGateMask {
+      z-index: 2147483006 !important;
+    }
+
+    #xhsEngageGateToast {
+      z-index: 2147483007 !important;
+    }
+
+    #xhsShareDialog.xhs-app-share .xhs-app-panel {
+      width: min(100%, 292px);
+      max-height: min(78vh, 620px);
+      padding: 8px 10px 10px;
+      gap: 6px;
+    }
+
+    #xhsShareDialog .xhs-share-poster {
+      width: auto;
+      max-width: 100%;
+      max-height: 32vh;
+      aspect-ratio: 3 / 4;
+    }
+
+    #xhsShareDialog .poster-themes {
+      gap: 5px;
+      margin: 4px 0 2px;
+    }
+
+    #xhsShareDialog .poster-theme-btn {
+      height: 30px;
+      font-size: 11px;
+    }
+
+    #xhsShareDialog .xhs-share-caption {
+      font-size: 11px;
+      line-height: 1.3;
+    }
+
+    #xhsShareDialog .xhs-share-main {
+      min-height: 36px;
+      font-size: 14px;
+    }
+
+    #xhsShareDialog .xhs-share-chip {
+      min-height: 30px;
+      font-size: 11px;
+    }
+
+    .clear-confirm-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .clear-confirm-actions button {
+      flex: 1;
+      min-height: 40px;
+    }
+
+    .opt-card.selected {
+      border-color: var(--vermilion);
+      background: #FFFDF9;
+      box-shadow: 0 4px 12px rgba(196, 74, 52, 0.15);
+    }
+
+    .qty-badge {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      min-width: 19px;
+      height: 19px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--vermilion);
+      color: #FFFDF8;
+      font-size: 10.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(196, 74, 52, 0.35);
+      border: 1.5px solid #FAF3E8;
+      pointer-events: none;
+    }
+
+    .opt-swatch {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      box-shadow: inset 0 -3px 6px rgba(58, 39, 30, 0.14), 0 2px 6px rgba(58, 39, 30, 0.1);
+    }
+
+    .flag-preview {
+      padding: 4px 7px;
+      border-radius: 6px;
+      font-family: var(--serif);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.1;
+      border: 1px solid rgba(58, 39, 30, 0.14);
+      box-shadow: 0 2px 6px rgba(58, 39, 30, 0.12);
+    }
+
+    .opt-name {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-deep);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 64px;
+    }
+
+    /* 分享 Dialog 内嵌 4 套海报背景切换器 */
+    .poster-themes {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin: 8px 0 6px;
+    }
+
+    .poster-theme-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(122, 86, 52, 0.38);
+      background: #FFF8EC;
+      color: #3A271E;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .poster-theme-btn.active {
+      border-color: #C44A34;
+      background: #F6E2B0;
+      color: #3A271E;
+      box-shadow: 0 0 0 1px rgba(196, 74, 52, 0.18);
+    }
+
+    .poster-theme-btn.locked {
+      opacity: 1;
+      background: #F3E6D2;
+      color: #5A4030;
+    }
+
+    .poster-theme-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1px solid rgba(90, 60, 36, 0.35);
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body data-skin="lacquer" style="--skin-bg:#0a2020;--skin-surface:#122e2c;--skin-ink:#fbf2df;--skin-accent:#d95438;--skin-accent-2:#e5bc68;--skin-border:rgba(232,194,114,0.28);--xhs-skin-accent:#d95438;--xhs-skin-accent-ink:#fff9ee;--xhs-chrome-btn-bg:rgba(12,38,36,0.78);--xhs-chrome-btn-fg:#fbf2df;--xhs-chrome-btn-border:1px solid rgba(236,198,120,0.42);--xhs-chrome-icon-bg:rgba(12,38,36,0.78);--xhs-chrome-icon-border:1px solid rgba(236,198,120,0.42);">
+  <div id="stage-wrap"></div>
+  <canvas id="fireworks-canvas"></canvas>
+  <div id="bubble-layer"></div>
+
+  <button class="demo-settings-btn" id="btn-settings" type="button" aria-label="设置">
+    <img src="./assets/chrome-icons/settings.png" alt="" />
+  </button>
+
+  <!-- 顶部轻量场景控制条 -->
+  <div class="top-hud">
+    <div class="micro-tools">
+      <button class="icon-pill" id="btn-fireworks" type="button" title="烟花开关">
+        <img class="btn-3d-icon" src="./assets/icon_fireworks.png" alt="" />
+        <span id="fw-label">烟花</span>
+      </button>
+      <button class="icon-pill" id="btn-steam" type="button" title="雾气开关">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 19c-1.5-2.5 1.5-4.5 0-7s1.5-4.5 0-7"/><path d="M13 19c-1.5-2.5 1.5-4.5 0-7s1.5-4.5 0-7"/><path d="M18 19c-1.5-2.5 1.5-4.5 0-7s1.5-4.5 0-7"/></svg>
+        <span id="steam-label">雾气</span>
+      </button>
+      <button class="icon-pill" id="btn-cam" type="button" title="切换视角">
+        <img class="btn-3d-icon" src="./assets/icon_camera.png" alt="" />
+        <span id="cam-label">经典视角</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="hint-pill" id="hint-pill">双指/滚轮缩放 · 点菜单直接下碗 · 点食物改表情或插吉签</div>
+  <div class="toast-banner" id="toast-banner" aria-live="polite"></div>
+
+  <div class="bottom-dock">
+    <!-- 单颗选中编辑浮卡 -->
+    <div class="inspector-card" id="inspector-card">
+      <div class="inspector-head">
+        <div class="inspector-title">
+          <span id="inspector-name">奶白兔团</span>
+          <span class="inspector-badge">已选中</span>
+        </div>
+        <div class="inspector-head-actions">
+          <button class="mini-act danger" id="btn-item-delete" type="button">删除</button>
+          <button class="mini-act close" id="btn-item-close" type="button" aria-label="关闭">×</button>
+        </div>
+      </div>
+      <div class="inspector-row" id="inspector-expr-row"></div>
+      <div class="inspector-row" id="inspector-tag-row"></div>
+    </div>
+
+    <div class="action-bar">
+      <div class="count-pill" id="count-pill">已盛 5 颗</div>
+      <button class="act-btn primary" id="btn-poster" type="button">
+        <img class="btn-3d-icon" src="./assets/icon_poster.png" alt="" />
+        <span>出片海报</span>
+      </button>
+      <button class="act-btn compact" id="btn-clear" type="button" title="清空暖碗">
+        <img class="btn-3d-icon" src="./assets/icon_clear.png" alt="" />
+      </button>
+    </div>
+
+    <div class="drawer">
+      <div class="tab-row" id="tab-row">
+        <button class="tab-btn active" data-tab="tangyuan" type="button">汤圆</button>
+        <button class="tab-btn" data-tab="dumpling" type="button">饺子</button>
+        <button class="tab-btn" data-tab="bowl" type="button">器皿</button>
+        <button class="tab-btn" data-tab="soup" type="button">汤底</button>
+        <button class="tab-btn" data-tab="tag" type="button">吉签</button>
+      </div>
+
+      <div class="rail-area">
+        <div class="option-rail" id="option-rail"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="gateDialog" class="xhs-app-dialog" hidden>
+    <button type="button" class="xhs-app-mask" id="gateMask" aria-label="关闭"></button>
+    <div class="xhs-app-panel" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+      <strong id="gateTitle">还差一点</strong>
+      <p id="gateDesc">再盛几颗就能打开新款。</p>
+      <button type="button" class="xhs-app-primary" id="gateOk">知道了，继续玩</button>
+    </div>
+  </div>
+
+  <div id="clearConfirmDialog" class="xhs-app-dialog" hidden>
+    <button type="button" class="xhs-app-mask" id="clearConfirmMask" aria-label="关闭"></button>
+    <div class="xhs-app-panel" role="dialog" aria-modal="true" aria-labelledby="clearConfirmTitle">
+      <strong id="clearConfirmTitle">清空暖碗？</strong>
+      <p id="clearConfirmDesc">碗里的汤圆、饺子和吉签都会拿掉。</p>
+      <div class="clear-confirm-actions">
+        <button type="button" class="xhs-app-ghost" id="clearConfirmCancel">再想想</button>
+        <button type="button" class="xhs-app-primary" id="clearConfirmOk">清空</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Playbook 统一设置 Dialog -->
+  <div id="xhsSettingsSheet" class="xhs-app-dialog" hidden>
+    <button type="button" class="xhs-app-mask" id="xhsSettingsMask" aria-label="关闭"></button>
+    <div class="xhs-app-panel" role="dialog" aria-modal="true" aria-labelledby="xhsSettingsTitle">
+      <div class="xhs-app-head">
+        <strong id="xhsSettingsTitle">设置</strong>
+        <button type="button" class="xhs-dlg-close" id="xhsSettingsClose" aria-label="关闭">×</button>
+      </div>
+      <div class="xhs-howto-block">
+        <div class="xhs-howto-label">玩法</div>
+        <div id="xhsHowToBody"></div>
+      </div>
+      <div class="xhs-app-group">
+        <label class="xhs-app-toggle" id="xhsMusicRow"><span>背景音乐</span><input type="checkbox" id="xhsChkMusic" checked /></label>
+        <label class="xhs-app-toggle" id="xhsSoundRow"><span>音效</span><input type="checkbox" id="xhsChkSound" checked /></label>
+        <label class="xhs-app-toggle" id="xhsFireworksRow"><span>碗内烟花</span><input type="checkbox" id="xhsChkFireworks" checked /></label>
+        <label class="xhs-app-toggle" id="xhsSteamRow"><span>热气雾气</span><input type="checkbox" id="xhsChkSteam" checked /></label>
+      </div>
+      <p class="xhs-app-credit" id="xhsSettingsCredit" hidden></p>
+    </div>
+  </div>
+
+  <!-- 海报预览：仅保存到本地，不含平台分享 -->
+  <div id="xhsShareDialog" class="xhs-app-dialog xhs-app-share" hidden>
+    <button type="button" class="xhs-app-mask" id="xhsShareMask" aria-label="关闭"></button>
+    <div class="xhs-app-panel" role="dialog" aria-modal="true">
+      <div class="xhs-share-head">
+        <strong class="xhs-share-title" id="xhsShareTitle">热乎汤圆饺海报</strong>
+        <button type="button" class="xhs-dlg-close" id="xhsShareCancel" aria-label="关闭">×</button>
+      </div>
+      <div class="xhs-share-poster">
+        <img id="xhsSharePosterImg" alt="热乎汤圆饺专属海报" hidden />
+        <span class="xhs-share-poster-ph" id="xhsSharePosterPh">正在绘制定制 3:4 典藏海报…</span>
+      </div>
+      <div class="poster-themes" id="poster-themes" role="radiogroup" aria-label="切换海报背景"></div>
+      <p class="xhs-share-caption" id="xhsShareLead">换一套背景，把这一碗热气存下来</p>
+      <button type="button" class="xhs-share-main" id="xhsShareSave">保存图片</button>
+    </div>
+  </div>
+
+  <script src="./src/capability.js"></script>
+  <script src="./src/xhs-cloud-save.js"></script>
+  <script src="./vendor/three.min.js"></script>
+  <script src="./src/assets_data.js"></script>
+  <script src="./src/config.js"></script>
+  <script src="./src/audio.js"></script>
+  <script src="./src/textures.js"></script>
+  <script src="./src/fireworks.js"></script>
+  <script src="./src/poster.js"></script>
+  <script src="./src/scene.js"></script>
+  <script src="./src/app.js"></script>
+  <script src="./src/demo-ui.js"></script>
+</body>
+</html>
